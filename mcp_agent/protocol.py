@@ -54,3 +54,25 @@ def make_error(request_id, code, message, data=None):
 def encode_message(message):
     """Serialize a message as compact JSON without trailing newline."""
     return json.dumps(message, separators=(",", ":"))
+
+def decode_message(line):
+    """Parse one newline-delimited JSON-RPC message and validate its shape."""
+    try:
+        message = json.loads(line)
+    except (TypeError, ValueError) as exc:
+        raise JsonRpcError(PARSE_ERROR, f"invalid JSON: {exc}") from exc
+    if not isinstance(message, dict) or message.get("jsonrpc") != JSONRPC_VERSION:
+        raise JsonRpcError(INVALID_REQUEST, "not a JSON-RPC 2.0 object")
+    if "method" in message:
+        if not isinstance(message["method"], str):
+            raise JsonRpcError(INVALID_REQUEST, "method must be a string")
+    elif "result" not in message and "error" not in message:
+        raise JsonRpcError(INVALID_REQUEST, "response needs result or error")
+    return message
+
+
+def error_from_exception(request_id, exc):
+    """Convert an exception raised by a handler into a response envelope."""
+    if isinstance(exc, JsonRpcError):
+        return make_error(request_id, exc.code, exc.message, exc.data)
+    return make_error(request_id, INTERNAL_ERROR, str(exc))
